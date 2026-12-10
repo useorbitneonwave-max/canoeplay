@@ -33,8 +33,10 @@
     PlayStation (.chd .pbp, or a .zip with .cue + .bin) · Arcade (FBNeo .zip sets) · TurboGrafx-16 (.pce) ·
     Neo Geo Pocket (.ngp .ngc) · WonderSwan (.ws .wsc) · Virtual Boy (.vb) · Atari 2600/5200/7800 (.a26 .a52 .a78) ·
     Lynx (.lnx) · Jaguar (.j64) · ColecoVision (.col) · or a .zip of any of these.<br>
-    Optional PlayStation BIOS: scph5501.bin (improves compatibility).</div>
+    BIOS files from your own consoles can be sent here too (see the list below).</div>
   <div id="progress"></div>
+  <h2>BIOS files</h2>
+  <div id="bios"></div>
   <h2>On your TV</h2>
   <div id="library"></div>
 
@@ -58,7 +60,12 @@
       xhr.open('POST', '/api/upload?name=' + encodeURIComponent(file.name));
       xhr.upload.onprogress = ev => { if (ev.lengthComputable) bar.style.width = (ev.loaded / ev.total * 100) + '%'; };
       xhr.onload = () => {
-        if (xhr.status === 200) { status.textContent = 'Added ✓'; status.className = 's ok'; bar.style.width = '100%'; }
+        if (xhr.status === 200) {
+          let r = {};
+          try { r = JSON.parse(xhr.responseText); } catch (e) {}
+          status.textContent = r.bios ? 'BIOS added for ' + r.bios + ' ✓' : 'Added ✓';
+          status.className = 's ok'; bar.style.width = '100%';
+        }
         else { status.textContent = xhr.responseText || 'Failed'; status.className = 's err'; }
         resolve();
       };
@@ -69,7 +76,21 @@
     });
   }
 
+  async function refreshBios() {
+    let list = [];
+    try { list = await (await fetch('/api/bios-status')).json(); } catch (e) {}
+    document.getElementById('bios').innerHTML = list.map(b => {
+      const missing = b.files.filter(f => !b.installed.includes(f));
+      const state = b.ready ? '<span class="ok">Installed ✓</span>'
+        : (b.required ? '<span class="err">Needed</span>' : 'Optional') + ': ' +
+          esc(b.installed.length ? missing.join(', ') : b.files.join(' or '));
+      return '<div class="item"><div class="n">' + esc(b.system) + '<div class="s">' + state + '<br>' + esc(b.note) +
+             '</div></div></div>';
+    }).join('');
+  }
+
   async function refresh() {
+    refreshBios();
     const games = await (await fetch('/api/games')).json();
     const box = document.getElementById('library');
     if (!games.length) { box.innerHTML = '<p class="sub">No games yet.</p>'; return; }

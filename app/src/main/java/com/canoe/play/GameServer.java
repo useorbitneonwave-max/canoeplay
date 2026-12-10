@@ -32,6 +32,7 @@ public class GameServer extends NanoHTTPD {
     private final RomLibrary library;
     private final ArtFinder art;
     private final EjsCache ejs;
+    private final BiosStore bios;
 
     GameServer(Context ctx, int port, RomLibrary library) {
         super(port);
@@ -39,6 +40,7 @@ public class GameServer extends NanoHTTPD {
         this.library = library;
         this.art = new ArtFinder(ctx);
         this.ejs = new EjsCache(ctx);
+        this.bios = new BiosStore(ctx.getFilesDir());
     }
 
     @Override
@@ -58,7 +60,9 @@ public class GameServer extends NanoHTTPD {
             }
             if (uri.startsWith("/rom/")) return rom(uri.substring("/rom/".length()));
             if (uri.equals("/api/art")) return art(session);
-            if (uri.equals("/api/bios")) return bios();
+            if (uri.equals("/api/bios-status")) return json(bios.status().toString());
+            if (uri.equals("/api/bios-url")) return biosUrl(session);
+            if (uri.startsWith("/api/bios/")) return biosFile(uri.substring("/api/bios/".length()));
             if (uri.startsWith("/ejs/")) return emulatorFile(uri.substring("/ejs/".length()));
             if (uri.equals("/api/upload") && session.getMethod() == Method.POST) return upload(session);
             if (uri.equals("/api/delete") && session.getMethod() == Method.POST) return delete(session);
@@ -95,17 +99,27 @@ public class GameServer extends NanoHTTPD {
         return r;
     }
 
-    /** The PlayStation BIOS if one was added (games also run without it). */
-    private Response bios() throws IOException {
-        File dir = new File(library.internalDir().getParentFile(), "bios");
-        File[] all = dir.listFiles();
-        File pick = null;
-        if (all != null) for (File f : all) {
-            if (!RomLibrary.isBios(f.getName())) continue;
-            if (pick == null || f.getName().equals("scph5501.bin")) pick = f;
+    /** Where the emulator should load this system's BIOS from (404 if none added). */
+    private Response biosUrl(IHTTPSession session) {
+        List<String> core = session.getParameters().get("core");
+        String url = core == null || core.isEmpty() ? null : bios.urlFor(core.get(0));
+        if (url == null) return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "");
+        return newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, url);
+    }
+
+    private Response biosFile(String rest) throws Exception {
+        int slash = rest.indexOf('/');
+        if (slash < 0) return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "");
+        Object o = bios.serve(rest.substring(0, slash), java.net.URLDecoder.decode(rest.substring(slash + 1), "UTF-8"));
+        if (o instanceof File) {
+            File f = (File) o;
+            return newFixedLengthResponse(Response.Status.OK, "application/octet-stream", new FileInputStream(f), f.length());
         }
-        if (pick == null) return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "No BIOS");
-        return newFixedLengthResponse(Response.Status.OK, "application/octet-stream", new FileInputStream(pick), pick.length());
+        if (o instanceof byte[]) {
+            byte[] d = (byte[]) o;
+            return newFixedLengthResponse(Response.Status.OK, "application/zip", new java.io.ByteArrayInputStream(d), d.length);
+        }
+        return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "");
     }
 
     private Response emulatorFile(String path) throws IOException {
@@ -150,12 +164,9 @@ public class GameServer extends NanoHTTPD {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "No file received");
         }
         String name = new File(names.get(0)).getName().replaceAll("[\\\\/:*?\"<>|]", "_");
-        if (RomLibrary.isBios(name)) {
-            File dir = new File(library.internalDir().getParentFile(), "bios");
-            //noinspection ResultOfMethodCallIgnored
-            dir.mkdirs();
-            copy(new File(tmp), new File(dir, name.toLowerCase(java.util.Locale.US)));
-            return json("{\"ok\":true,\"name\":" + JSONObject.quote(name) + ",\"bios\":true}");
+        if (BiosStore.isBios(name)) {
+            String system = bios.save(new File(tmp), name);
+            return json("{\"ok\":true,\"name\":" + JSONObject.quote(name) + ",\"bios\":" + JSONObject.quote(system) + "}");
         }
         if (name.startsWith(".") || !RomLibrary.acceptable(name)) {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT,

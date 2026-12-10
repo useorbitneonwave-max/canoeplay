@@ -40,6 +40,7 @@ public class RomLibrary {
     static final Sys GG = new Sys("segaGG", "Sega Game Gear", "Sega - Game Gear");
     static final Sys S32X = new Sys("sega32x", "Sega 32X", "Sega - 32X");
     static final Sys PSX = new Sys("psx", "PlayStation", "Sony - PlayStation");
+    static final Sys SEGACD = new Sys("segaCD", "Sega CD", "Sega - Mega-CD - Sega CD");
     static final Sys PCE = new Sys("pce", "TurboGrafx-16", "NEC - PC Engine - TurboGrafx 16");
     static final Sys NGP = new Sys("ngp", "Neo Geo Pocket", "SNK - Neo Geo Pocket Color");
     static final Sys WS = new Sys("ws", "WonderSwan", "Bandai - WonderSwan Color");
@@ -65,7 +66,7 @@ public class RomLibrary {
             case "sms": return SMS;
             case "gg": return GG;
             case "32x": return S32X;
-            case "chd": case "pbp": case "cue": return PSX;
+            case "chd": case "pbp": case "cue": case "iso": return PSX;
             case "pce": return PCE;
             case "ngp": case "ngc": return NGP;
             case "ws": case "wsc": return WS;
@@ -102,6 +103,7 @@ public class RomLibrary {
      */
     static Sys detect(File f) {
         String e = ext(f.getName());
+        if (e.equals("chd") || e.equals("iso")) return discSystem(f);
         if (!e.equals("zip")) return systemForExt(e);
         String parent = f.getParentFile() == null ? "" : f.getParentFile().getName().toLowerCase(Locale.US);
         if (parent.equals("arcade") || parent.equals("mame") || parent.equals("fbneo") || parent.equals("neogeo")) {
@@ -117,6 +119,7 @@ public class RomLibrary {
                 if (z.isDirectory()) continue;
                 files++;
                 Sys s = systemForExt(ext(z.getName()));
+                if (s == PSX) return zippedDiscSystem(zip, f);
                 if (s != null) return s;
             }
         } catch (IOException ignored) {
@@ -125,6 +128,54 @@ public class RomLibrary {
             if (zip != null) try { zip.close(); } catch (IOException ignored) {}
         }
         return files > 0 ? ARCADE : null;
+    }
+
+    /** True if these bytes are the start of a Sega CD disc. */
+    private static boolean segaHeader(byte[] b, int n) {
+        String s = new String(b, 0, Math.max(0, n), java.nio.charset.Charset.forName("ISO-8859-1"));
+        return s.contains("SEGADISCSYSTEM") || s.contains("SEGA SEGASYSTEM");
+    }
+
+    private static boolean nameSaysSegaCd(File f) {
+        String n = f.getName().toLowerCase(Locale.US);
+        String parent = f.getParentFile() == null ? "" : f.getParentFile().getName().toLowerCase(Locale.US);
+        return n.contains("sega cd") || n.contains("segacd") || n.contains("mega-cd") || n.contains("mega cd")
+                || parent.equals("segacd") || parent.equals("sega cd") || parent.equals("megacd") || parent.equals("mega-cd");
+    }
+
+    /** .chd / .iso: Sega CD if the name or folder says so (or an .iso starts like one), otherwise PlayStation. */
+    static Sys discSystem(File f) {
+        if (nameSaysSegaCd(f)) return SEGACD;
+        if (ext(f.getName()).equals("iso")) {
+            try {
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                byte[] b = new byte[64];
+                int n = in.read(b);
+                in.close();
+                if (segaHeader(b, n)) return SEGACD;
+            } catch (IOException ignored) {}
+        }
+        return PSX;
+    }
+
+    /** A zipped .cue/.bin disc: look at the start of the first data track. */
+    private static Sys zippedDiscSystem(ZipFile zip, File f) {
+        if (nameSaysSegaCd(f)) return SEGACD;
+        try {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry z = entries.nextElement();
+                String x = ext(z.getName());
+                if (!x.equals("bin") && !x.equals("iso") && !x.equals("img")) continue;
+                java.io.InputStream in = zip.getInputStream(z);
+                byte[] b = new byte[64];
+                int n = 0, r;
+                while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+                in.close();
+                return segaHeader(b, n) ? SEGACD : PSX;
+            }
+        } catch (IOException ignored) {}
+        return PSX;
     }
 
     /** PlayStation BIOS files, e.g. scph5501.bin (optional: games run without one). */

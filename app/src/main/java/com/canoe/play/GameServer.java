@@ -99,6 +99,10 @@ public class GameServer extends NanoHTTPD {
         Response r = newFixedLengthResponse(Response.Status.OK, "application/octet-stream",
                 new FileInputStream(f), f.length());
         r.addHeader("Access-Control-Allow-Origin", "*");
+        // The emulator takes the game's file name (and whether to unzip it) from this header.
+        // Without it, disc games packed as .zip were never unpacked and wouldn't start.
+        String safe = f.getName().replaceAll("[\";\\r\\n]", "_");
+        r.addHeader("Content-Disposition", "attachment; filename=\"" + safe + "\"");
         return r;
     }
 

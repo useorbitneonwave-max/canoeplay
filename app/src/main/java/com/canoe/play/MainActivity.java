@@ -21,6 +21,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.graphics.Bitmap;
 
+import java.io.File;
 import java.io.IOException;
 
 public class MainActivity extends Activity {
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private GameServer server;
     private Updater updater;
+    private RomLibrary library;
     private volatile boolean inGame = false;
     private volatile boolean analogCore = false;
     private boolean menuOpen = false;
@@ -64,7 +66,7 @@ public class MainActivity extends Activity {
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
-        RomLibrary library = new RomLibrary(this);
+        library = new RomLibrary(this);
         server = new GameServer(this, PORT, library);
         try {
             server.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, false);
@@ -115,14 +117,44 @@ public class MainActivity extends Activity {
                     + "Try the .chd version of the game, which is smaller.", android.widget.Toast.LENGTH_LONG).show();
         }
 
-        if (Build.VERSION.SDK_INT >= 23
-                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
+        // storage access: USB sticks, and the shared /CanoePlay folder that RetroArch opens PS1 games from
+        if (Build.VERSION.SDK_INT >= 23 && !hasStorage()) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        } else {
+            moveDiscGames();
         }
+    }
+
+    private boolean hasStorage() {
+        return Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private volatile boolean moving = false;
+
+    /** Moves PlayStation / Sega CD games to the shared folder in the background. */
+    void moveDiscGames() {
+        if (moving || !hasStorage()) return;
+        moving = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    boolean changed = NativeLauncher.moveToShared(library.internalDir(),
+                            new File(getFilesDir(), "bios2"));
+                    if (changed) runOnUiThread(new Runnable() {
+                        @Override public void run() { if (!inGame) js("window.canoeReload && canoeReload()"); }
+                    });
+                } finally {
+                    moving = false;
+                }
+            }
+        }).start();
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        moveDiscGames();
         if (!inGame) js("window.canoeReload && canoeReload()");
     }
 
@@ -185,6 +217,38 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String appVersion() { return updater.installedVersion(); }
+
+        /** PlayStation / Sega CD: start the game in the RetroArch app. Returns "ok" or a reason. */
+        @JavascriptInterface
+        public String playNative(String id, String core) {
+            if (!hasStorage()) {
+                runOnUiThread(new Runnable() { @Override public void run() {
+                    requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                } });
+                return "needs-storage";
+            }
+            File f = library.resolve(id);
+            if (f != null && !NativeLauncher.inShared(f)) {
+                moveDiscGames();
+                return "moving";
+            }
+            if (moving) return "moving";
+            return NativeLauncher.launch(MainActivity.this, f, core);
+        }
+
+        @JavascriptInterface
+        public boolean hasRetroArch() { return NativeLauncher.installedPackage(MainActivity.this) != null; }
+
+        @JavascriptInterface
+        public void openRetroArchStore() { NativeLauncher.openStore(MainActivity.this); }
+
+        @JavascriptInterface
+        public void openRetroArch() { NativeLauncher.openRetroArch(MainActivity.this); }
+
+        /** Called by the upload page flow after new games arrive. */
+        @JavascriptInterface
+        public void gamesAdded() { moveDiscGames(); }
     }
 
     private void js(String code) {

@@ -94,7 +94,7 @@ public class RomLibrary {
     /** True if this file name looks like something we can play (or a zip to peek into). */
     static boolean acceptable(String name) {
         String e = ext(name);
-        return (e.equals("zip") || e.equals("bin") || e.equals("img") || systemForExt(e) != null) && !e.equals("cue");
+        return e.equals("zip") || e.equals("bin") || e.equals("img") || systemForExt(e) != null;
     }
 
     /**
@@ -104,6 +104,7 @@ public class RomLibrary {
     static Sys detect(File f) {
         String e = ext(f.getName());
         if (e.equals("chd") || e.equals("iso")) return discSystem(f);
+        if (e.equals("cue")) return cueSystem(f);
         if (e.equals("bin") || e.equals("img")) {
             // a disc image (cartridge .bin files are far smaller)
             return f.length() > 20L * 1024 * 1024 ? binDiscSystem(f) : null;
@@ -143,8 +144,41 @@ public class RomLibrary {
     private static boolean nameSaysSegaCd(File f) {
         String n = f.getName().toLowerCase(Locale.US);
         String parent = f.getParentFile() == null ? "" : f.getParentFile().getName().toLowerCase(Locale.US);
+        File gp = f.getParentFile() == null ? null : f.getParentFile().getParentFile();
+        String grand = gp == null ? "" : gp.getName().toLowerCase(Locale.US);
         return n.contains("sega cd") || n.contains("segacd") || n.contains("mega-cd") || n.contains("mega cd")
-                || parent.equals("segacd") || parent.equals("sega cd") || parent.equals("megacd") || parent.equals("mega-cd");
+                || isSegaCdFolder(parent) || isSegaCdFolder(grand);
+    }
+
+    private static boolean isSegaCdFolder(String n) {
+        return n.equals("segacd") || n.equals("sega cd") || n.equals("megacd") || n.equals("mega-cd");
+    }
+
+    /** A .cue disc sheet: Sega CD if its folder says so or its first track starts like one. */
+    static Sys cueSystem(File cue) {
+        if (nameSaysSegaCd(cue)) return SEGACD;
+        File dir = cue.getParentFile();
+        File[] kids = dir == null ? null : dir.listFiles();
+        if (kids != null) for (File k : kids) {
+            String x = ext(k.getName());
+            if (!x.equals("bin") && !x.equals("img")) continue;
+            try {
+                java.io.FileInputStream in = new java.io.FileInputStream(k);
+                byte[] b = new byte[64];
+                int n = in.read(b);
+                in.close();
+                if (segaHeader(b, n)) return SEGACD;
+            } catch (IOException ignored) {}
+        }
+        return PSX;
+    }
+
+    /** In a folder with a .cue sheet, the .bin/.img tracks belong to it and aren't separate games. */
+    static boolean isTrackOfCue(File f, File[] siblings) {
+        String x = ext(f.getName());
+        if (!x.equals("bin") && !x.equals("img")) return false;
+        for (File s : siblings) if (ext(s.getName()).equals("cue")) return true;
+        return false;
     }
 
     /** .chd / .iso: Sega CD if the name or folder says so (or an .iso starts like one), otherwise PlayStation. */
@@ -233,6 +267,9 @@ public class RomLibrary {
         }
         File[] mnt = new File("/mnt/media_rw").listFiles();
         if (mnt != null) for (File v : mnt) addRomFolders(v, roots);
+        // PlayStation / Sega CD games kept where RetroArch can open them
+        File shared = NativeLauncher.sharedRoot();
+        if (shared.isDirectory()) roots.add(shared);
         return roots;
     }
 
@@ -299,9 +336,9 @@ public class RomLibrary {
         File[] kids = dir.listFiles();
         if (kids == null) return;
         for (File k : kids) {
-            if (k.getName().startsWith(".")) continue;
+            if (k.getName().startsWith(".") || k.getName().equalsIgnoreCase("BIOS")) continue;
             if (k.isDirectory()) collect(k, out, depth + 1);
-            else if (acceptable(k.getName())) out.add(k);
+            else if (acceptable(k.getName()) && !isTrackOfCue(k, kids)) out.add(k);
         }
     }
 
@@ -338,8 +375,9 @@ public class RomLibrary {
         File[] kids = dir.listFiles();
         if (kids == null) return;
         for (File k : kids) {
-            if (k.getName().startsWith(".")) continue;
+            if (k.getName().startsWith(".") || k.getName().equalsIgnoreCase("BIOS")) continue;
             if (k.isDirectory()) walk(k, out, depth + 1);
+            else if (isTrackOfCue(k, kids)) continue;
             else {
                 try {
                     add(out, k, idFor("e", k.getCanonicalPath()), false, detectCached(k));

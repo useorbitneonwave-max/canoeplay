@@ -162,6 +162,8 @@
       if (keep && sig === signature) return;
       signature = sig;
       games = list;
+      // new PlayStation / Sega CD games get moved where RetroArch can open them
+      if (window.Canoe && Canoe.gamesAdded) Canoe.gamesAdded();
       renderSide();
       renderGrid(keep);
     } catch (e) { setTimeout(() => load(keep), 1000); }
@@ -325,8 +327,44 @@
     if (shown.length) { zone = 'grid'; paintFocus(); }
   }
 
+  const NATIVE = { psx: 'PlayStation', segaCD: 'Sega CD' };
+
+  function remember(g) {
+    let r = recents().filter(x => x.id !== g.id);
+    r.unshift({ id: g.id, t: Date.now() });
+    store.set('canoeRecent', r.slice(0, 40));
+  }
+
+  // PlayStation and Sega CD games run in the RetroArch app (native, handles big discs)
+  function playNative(g) {
+    const sys = NATIVE[g.core];
+    const coreName = g.core === 'psx' ? 'Sony - PlayStation (PCSX ReARMed)' : 'Sega - MS/GG/MD/CD (Genesis Plus GX)';
+    const r = window.Canoe ? Canoe.playNative(g.id, g.core) : 'no-retroarch';
+    if (r === 'ok') { remember(g); renderSide(); return; }
+    if (r === 'no-retroarch') {
+      showOptions(sys + ' games play in RetroArch', [
+        ['RetroArch isn\'t installed yet. Open its Play Store page', () => { closePanel(); Canoe.openRetroArchStore(); }],
+        ['After installing: open RetroArch → Online Updater → Core Downloader → ' + coreName, () => {}],
+        ['Close', () => closePanel()]
+      ]);
+    } else if (r === 'needs-storage') {
+      showOptions('One-time setup', [
+        ['Allow CanoePlay to use storage on the next screen, so RetroArch can open ' + sys + ' games', () => closePanel()],
+        ['OK', () => closePanel()]
+      ]);
+    } else if (r === 'moving') {
+      showOptions('Getting ' + g.title + ' ready', [
+        ['Moving ' + sys + ' games to the shared CanoePlay folder for RetroArch. Big discs take a minute; try again shortly.', () => closePanel()],
+        ['OK', () => closePanel()]
+      ]);
+    } else {
+      showOptions('Couldn\'t start ' + g.title, [['The game file wasn\'t found. Try sending it again.', () => closePanel()], ['OK', () => closePanel()]]);
+    }
+  }
+
   function play(g) {
     if (!g) return;
+    if (NATIVE[g.core]) return playNative(g);
     location.href = '/play?core=' + encodeURIComponent(g.core) + '&id=' + encodeURIComponent(g.id) +
                     '&stem=' + encodeURIComponent(g.stem);
   }

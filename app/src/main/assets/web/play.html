@@ -33,6 +33,9 @@
   // served by the app itself: downloaded once per system, then works offline
   window.EJS_pathtodata = '/ejs/';
   window.EJS_startOnLoaded = true;
+  // games are already stored on this device: don't keep a second copy in the browser
+  // (this also drops copies saved by older versions, like a disc that failed to unpack)
+  window.EJS_cacheConfig = { enabled: false, cacheMaxSizeMB: 0, cacheMaxAgeMins: 0 };
   window.EJS_color = '#1f8ef1';
   // Picture filters. Smooth is the default so games don't look blocky on a big TV.
   const PICTURES = [

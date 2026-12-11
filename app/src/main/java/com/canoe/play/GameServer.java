@@ -43,6 +43,7 @@ public class GameServer extends NanoHTTPD {
         this.ejs = new EjsCache(ctx);
         this.bios = new BiosStore(ctx.getFilesDir());
         this.discs = new DiscBuilder(ctx.getFilesDir(), library.internalDir());
+        new Thread(new Runnable() { @Override public void run() { discs.unzipSingleTrackDiscs(); } }).start();
     }
 
     @Override

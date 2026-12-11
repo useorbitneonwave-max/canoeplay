@@ -36,6 +36,31 @@
   // games are already stored on this device: don't keep a second copy in the browser
   // (this also drops copies saved by older versions, like a disc that failed to unpack)
   window.EJS_cacheConfig = { enabled: false, cacheMaxSizeMB: 0, cacheMaxAgeMins: 0 };
+  window.EJS_disableDatabases = true; // same, for emulator version 4.2.x (save games are unaffected)
+  window.EJS_CacheLimit = 0;
+
+  // Keep the last emulator messages so "Show emulator log" in the pause menu can explain failures
+  const canoeLog = [];
+  ['log', 'info', 'warn', 'error'].forEach(level => {
+    const orig = console[level].bind(console);
+    console[level] = function () {
+      try {
+        const line = Array.from(arguments).map(a => {
+          if (typeof a === 'string') return a;
+          try { return JSON.stringify(a); } catch (e) { return String(a); }
+        }).join(' ');
+        canoeLog.push((level === 'error' ? 'ERROR: ' : level === 'warn' ? 'WARN: ' : '') + line.slice(0, 300));
+        if (canoeLog.length > 80) canoeLog.shift();
+      } catch (e) {}
+      orig.apply(null, arguments);
+    };
+  });
+  window.addEventListener('error', e => canoeLog.push('ERROR: ' + e.message));
+  window.canoeGetLog = function () {
+    let mem = '';
+    try { if (performance.memory) mem = 'Memory used: ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB\n'; } catch (e) {}
+    return 'Game: ' + (p.get('stem') || '') + '  (' + core + ')\n' + mem + canoeLog.slice(-40).join('\n');
+  };
   window.EJS_color = '#1f8ef1';
   // Picture filters. Smooth is the default so games don't look blocky on a big TV.
   const PICTURES = [

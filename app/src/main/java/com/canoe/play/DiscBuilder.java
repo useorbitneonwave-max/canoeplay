@@ -73,10 +73,15 @@ public class DiscBuilder {
                 }
                 String stem = RomLibrary.stem(cue.getName());
                 try {
-                    pack(stem, cue.getName(), readAll(cue), parts);
+                    if (parts.size() == 1) {
+                        // one data track: the emulator opens the .bin directly, no unpacking needed
+                        moveInto(parts.get(0), stem);
+                    } else {
+                        pack(stem, cue.getName(), readAll(cue), parts);
+                    }
                     built.put(stem);
                     delete(cue);
-                    for (File p : parts) delete(p);
+                    for (File p : parts) if (p.exists()) delete(p);
                 } catch (Exception e) {
                     waiting.put(stem + ": couldn't build (" + e.getMessage() + ")");
                 }
@@ -93,14 +98,9 @@ public class DiscBuilder {
                     continue;
                 }
                 String stem = RomLibrary.stem(bin.getName());
-                String mode = isSegaCd(bin) ? "MODE1/2352" : "MODE2/2352";
-                String cueText = "FILE \"" + bin.getName() + "\" BINARY\r\n  TRACK 01 " + mode + "\r\n    INDEX 01 00:00:00\r\n";
                 try {
-                    List<File> parts = new ArrayList<>();
-                    parts.add(bin);
-                    pack(stem, stem + ".cue", cueText.getBytes(Charset.forName("UTF-8")), parts);
+                    moveInto(bin, stem);
                     built.put(stem);
-                    delete(bin);
                 } catch (Exception ex) {
                     waiting.put(stem + ": couldn't build (" + ex.getMessage() + ")");
                 }
@@ -113,6 +113,59 @@ public class DiscBuilder {
             o.put("waiting", waiting);
         } catch (Exception ignored) {}
         return o;
+    }
+
+    /** Puts a single-track disc into the library as a plain .bin file. */
+    private void moveInto(File bin, String stem) throws Exception {
+        File dest = new File(games, stem + ".bin");
+        delete(dest);
+        if (!bin.renameTo(dest)) {
+            copy(bin, dest);
+            delete(bin);
+        }
+    }
+
+    /**
+     * Older versions zipped single-track discs (e.g. Crash Bandicoot), which made the
+     * emulator unpack hundreds of MB in memory. Turn those back into plain .bin files.
+     */
+    void unzipSingleTrackDiscs() {
+        File[] all = games.listFiles();
+        if (all == null) return;
+        for (File z : all) {
+            if (!RomLibrary.ext(z.getName()).equals("zip")) continue;
+            java.util.zip.ZipFile zip = null;
+            try {
+                zip = new java.util.zip.ZipFile(z);
+                java.util.zip.ZipEntry bin = null;
+                int bins = 0, cues = 0, other = 0;
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zip.entries();
+                while (en.hasMoreElements()) {
+                    java.util.zip.ZipEntry e = en.nextElement();
+                    if (e.isDirectory()) continue;
+                    String x = RomLibrary.ext(e.getName());
+                    if (x.equals("bin") || x.equals("img")) { bins++; bin = e; }
+                    else if (x.equals("cue")) cues++;
+                    else other++;
+                }
+                if (bins != 1 || cues != 1 || other != 0) continue;
+                String stem = RomLibrary.stem(z.getName());
+                File tmp = new File(games, "." + stem + ".bin.part");
+                InputStream in = zip.getInputStream(bin);
+                java.io.OutputStream out = new FileOutputStream(tmp);
+                byte[] buf = new byte[256 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.close();
+                in.close();
+                zip.close();
+                zip = null;
+                if (tmp.renameTo(new File(games, stem + ".bin"))) delete(z);
+            } catch (Exception ignored) {
+            } finally {
+                if (zip != null) try { zip.close(); } catch (Exception ignored) {}
+            }
+        }
     }
 
     private void pack(String stem, String cueName, byte[] cue, List<File> parts) throws Exception {

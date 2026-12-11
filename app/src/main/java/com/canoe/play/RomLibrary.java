@@ -94,7 +94,7 @@ public class RomLibrary {
     /** True if this file name looks like something we can play (or a zip to peek into). */
     static boolean acceptable(String name) {
         String e = ext(name);
-        return (e.equals("zip") || systemForExt(e) != null) && !e.equals("cue");
+        return (e.equals("zip") || e.equals("bin") || e.equals("img") || systemForExt(e) != null) && !e.equals("cue");
     }
 
     /**
@@ -104,6 +104,10 @@ public class RomLibrary {
     static Sys detect(File f) {
         String e = ext(f.getName());
         if (e.equals("chd") || e.equals("iso")) return discSystem(f);
+        if (e.equals("bin") || e.equals("img")) {
+            // a disc image (cartridge .bin files are far smaller)
+            return f.length() > 20L * 1024 * 1024 ? binDiscSystem(f) : null;
+        }
         if (!e.equals("zip")) return systemForExt(e);
         String parent = f.getParentFile() == null ? "" : f.getParentFile().getName().toLowerCase(Locale.US);
         if (parent.equals("arcade") || parent.equals("mame") || parent.equals("fbneo") || parent.equals("neogeo")) {
@@ -155,6 +159,18 @@ public class RomLibrary {
                 if (segaHeader(b, n)) return SEGACD;
             } catch (IOException ignored) {}
         }
+        return PSX;
+    }
+
+    private static Sys binDiscSystem(File f) {
+        if (nameSaysSegaCd(f)) return SEGACD;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            byte[] b = new byte[64];
+            int n = in.read(b);
+            in.close();
+            if (segaHeader(b, n)) return SEGACD;
+        } catch (IOException ignored) {}
         return PSX;
     }
 

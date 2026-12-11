@@ -478,7 +478,7 @@ public class MainActivity extends Activity {
         releaseAll();
         js("window.canoePause && canoePause(true)");
         final String[] items = {"Resume", "Save game\u2026", "Load game\u2026", "Picture: change look",
-                "Restart game", "Quit to library"};
+                "Restart game", "Quit to library", "Show emulator log"};
         menuDialog("Paused", items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 switch (which) {
@@ -487,10 +487,34 @@ public class MainActivity extends Activity {
                     case 3: js("canoeNextPicture()"); break;
                     case 4: js("canoeRestart()"); break;
                     case 5: js("canoeQuit()"); break;
+                    case 6: chainingMenu = true; showLog(); break;
                     default: break;
                 }
             }
         }).show();
+    }
+
+    /** Shows the emulator's recent messages, to find out why a game won't start. */
+    private void showLog() {
+        menuOpen = true;
+        web.evaluateJavascript("window.canoeGetLog ? canoeGetLog() : 'No log on this screen'", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                String text;
+                try { text = new org.json.JSONArray("[" + v + "]").getString(0); } catch (Exception e) { text = v; }
+                AlertDialog d = new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Emulator log")
+                        .setMessage(text)
+                        .setPositiveButton("Close", null)
+                        .create();
+                d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(DialogInterface di) {
+                        menuOpen = false;
+                        js("window.canoePause && canoePause(false)");
+                    }
+                });
+                d.show();
+            }
+        });
     }
 
     private void showSlotMenu(final boolean save) {

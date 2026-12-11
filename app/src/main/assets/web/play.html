@@ -8,12 +8,13 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #game { width: 100vw; height: 100vh; }
   .ejs_virtualGamepad_parent { display: none !important; }
-  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-             color: #fff; font: 600 28px system-ui, sans-serif; background: #0e1b30; z-index: 10; }
+  /* small banner, so the emulator's own progress and error messages stay visible */
+  #loading { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 24px; text-align: center;
+             color: #fff; font: 600 20px system-ui, sans-serif; background: rgba(14,27,48,.85); z-index: 10; }
 </style>
 </head>
 <body>
-<div id="loading">Loading game…<br><small style="font-size:16px;font-weight:400;opacity:.7">The first time you play a system it downloads once, then works offline.</small></div>
+<div id="loading">Loading game… <small style="font-weight:400;opacity:.75">Big disc games can take a minute. Press Back to cancel.</small></div>
 <div id="game"></div>
 <script>
   const p = new URLSearchParams(location.search);

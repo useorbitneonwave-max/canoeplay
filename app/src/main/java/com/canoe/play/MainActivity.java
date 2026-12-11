@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     // controller layout for the game being played: Android key code -> emulator button
     private volatile android.util.SparseIntArray activeMap = new android.util.SparseIntArray();
     private volatile boolean capturing = false;
+    private static boolean crashedOut = false;
     private int captureDown = -1; // only count a button pressed after the Controls screen asked
     private boolean chainingMenu = false;
 
@@ -93,6 +94,14 @@ public class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 inGame = false; // the game page switches this back on once a game starts
             }
+
+            /** The browser part ran out of memory (usually a very big disc game): recover instead of freezing. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                crashedOut = true;
+                recreate();
+                return true;
+            }
         });
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
@@ -100,6 +109,11 @@ public class MainActivity extends Activity {
         updater = new Updater(this, web);
         web.requestFocus();
         web.loadUrl(HOME);
+        if (crashedOut) {
+            crashedOut = false;
+            android.widget.Toast.makeText(this, "That game needed more memory than the TV could give it. "
+                    + "Try the .chd version of the game, which is smaller.", android.widget.Toast.LENGTH_LONG).show();
+        }
 
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -333,6 +347,13 @@ public class MainActivity extends Activity {
         if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER
                 || code == KeyEvent.KEYCODE_BUTTON_START) {
             web.dispatchKeyEvent(new KeyEvent(e.getAction(), KeyEvent.KEYCODE_ENTER));
+            return true;
+        }
+        boolean onGamePage = web.getUrl() != null && web.getUrl().contains("/play");
+        if (onGamePage && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_BUTTON_B
+                || code == KeyEvent.KEYCODE_BUTTON_MODE || code == KeyEvent.KEYCODE_MENU)) {
+            // a game is still loading (or stuck): always let Back get out, even if the page is frozen
+            if (up) web.loadUrl(HOME);
             return true;
         }
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_BUTTON_B) {

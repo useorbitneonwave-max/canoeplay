@@ -33,6 +33,7 @@ public class GameServer extends NanoHTTPD {
     private final ArtFinder art;
     private final EjsCache ejs;
     private final BiosStore bios;
+    private final DiscBuilder discs;
 
     GameServer(Context ctx, int port, RomLibrary library) {
         super(port);
@@ -41,6 +42,7 @@ public class GameServer extends NanoHTTPD {
         this.art = new ArtFinder(ctx);
         this.ejs = new EjsCache(ctx);
         this.bios = new BiosStore(ctx.getFilesDir());
+        this.discs = new DiscBuilder(ctx.getFilesDir(), library.internalDir());
     }
 
     @Override
@@ -61,6 +63,7 @@ public class GameServer extends NanoHTTPD {
             if (uri.startsWith("/rom/")) return rom(uri.substring("/rom/".length()));
             if (uri.equals("/api/art")) return art(session);
             if (uri.equals("/api/bios-status")) return json(bios.status().toString());
+            if (uri.equals("/api/finish-discs") && session.getMethod() == Method.POST) return json(discs.finish().toString());
             if (uri.equals("/api/bios-url")) return biosUrl(session);
             if (uri.startsWith("/api/bios/")) return biosFile(uri.substring("/api/bios/".length()));
             if (uri.startsWith("/ejs/")) return emulatorFile(uri.substring("/ejs/".length()));
@@ -167,6 +170,11 @@ public class GameServer extends NanoHTTPD {
         if (BiosStore.isBios(name)) {
             String system = bios.save(new File(tmp), name);
             return json("{\"ok\":true,\"name\":" + JSONObject.quote(name) + ",\"bios\":" + JSONObject.quote(system) + "}");
+        }
+        if (DiscBuilder.isDiscPart(name)) {
+            // one piece of a disc (.cue / .bin): kept until the whole disc has arrived
+            discs.addPart(new File(tmp), name);
+            return json("{\"ok\":true,\"name\":" + JSONObject.quote(name) + ",\"part\":true}");
         }
         if (name.startsWith(".") || !RomLibrary.acceptable(name)) {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT,

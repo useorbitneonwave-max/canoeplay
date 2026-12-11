@@ -30,7 +30,7 @@
   <label class="pick">Choose game files<input id="files" type="file" multiple></label>
   <div class="types">SNES (.sfc .smc) · NES (.nes) · Game Boy (.gb .gbc) · GBA (.gba) · N64 (.z64 .n64 .v64) ·
     Genesis (.md .gen) · 32X (.32x) · Master System (.sms) · Game Gear (.gg) · DS (.nds) ·
-    PlayStation (.chd .pbp, or a .zip with .cue + .bin) · Arcade (FBNeo .zip sets) · TurboGrafx-16 (.pce) ·
+    PlayStation &amp; Sega CD (.chd .pbp, or the .cue + all .bin files together) · Arcade (FBNeo .zip sets) · TurboGrafx-16 (.pce) ·
     Neo Geo Pocket (.ngp .ngc) · WonderSwan (.ws .wsc) · Virtual Boy (.vb) · Atari 2600/5200/7800 (.a26 .a52 .a78) ·
     Lynx (.lnx) · Jaguar (.j64) · ColecoVision (.col) · or a .zip of any of these.<br>
     BIOS files from your own consoles can be sent here too (see the list below).</div>
@@ -44,8 +44,10 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   document.getElementById('files').addEventListener('change', async e => {
-    for (const f of e.target.files) await send(f);
+    let parts = false;
+    for (const f of e.target.files) { if (await send(f)) parts = true; }
     e.target.value = '';
+    if (parts) await finishDiscs();
     refresh();
   });
 
@@ -63,8 +65,10 @@
         if (xhr.status === 200) {
           let r = {};
           try { r = JSON.parse(xhr.responseText); } catch (e) {}
-          status.textContent = r.bios ? 'BIOS added for ' + r.bios + ' ✓' : 'Added ✓';
+          status.textContent = r.bios ? 'BIOS added for ' + r.bios + ' ✓'
+            : r.part ? 'Received ✓ (part of a disc)' : 'Added ✓';
           status.className = 's ok'; bar.style.width = '100%';
+          if (r.part) { resolve(true); return; }
         }
         else { status.textContent = xhr.responseText || 'Failed'; status.className = 's err'; }
         resolve();
@@ -74,6 +78,22 @@
       fd.append('rom', file, file.name);
       xhr.send(fd);
     });
+  }
+
+  // Joins .cue + .bin pieces into playable disc games on the TV
+  async function finishDiscs() {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.innerHTML = '<div class="n">Putting discs together on the TV…<div class="s">Big discs can take a minute.</div></div>';
+    document.getElementById('progress').prepend(row);
+    try {
+      const r = await (await fetch('/api/finish-discs', { method: 'POST' })).json();
+      let html = r.built.map(b => 'Disc ready: ' + esc(b) + ' ✓').join('<br>');
+      if (r.waiting.length) html += (html ? '<br>' : '') + '<span class="err">' + r.waiting.map(esc).join('<br>') + '</span>';
+      row.innerHTML = '<div class="n">Discs<div class="s ok">' + (html || 'Nothing to put together') + '</div></div>';
+    } catch (e) {
+      row.innerHTML = '<div class="n">Discs<div class="s err">Lost connection to the TV while building discs</div></div>';
+    }
   }
 
   async function refreshBios() {
